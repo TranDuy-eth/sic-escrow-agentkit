@@ -1,0 +1,39 @@
+{
+  "name": "sic-escrow-agentkit",
+  "version": "0.1.0",
+  "description": "Public Coinbase AgentKit, LangChain.js, and MCP stdio integration for SIC (Super Intelligent Cash) Escrow on Base",
+  "type": "module",
+  "main": "src/index.mjs",
+  "exports": {
+    ".": "./src/index.mjs",
+    "./agentkit": "./src/agentkit-provider.mjs",
+    "./langchain": "./src/langchain-tools.mjs",
+    "./mcp": "./src/mcp-bridge.mjs",
+    "./safety": "./src/safety.mjs"
+  },
+  "scripts": {
+    "demo": "node scripts/anvil-demo.mjs",
+    "test": "node --test test/*.test.mjs"
+  },
+  "keywords": [
+    "sic",
+    "sic-escrow",
+    "sic-escrow-mcp",
+    "coinbase-agentkit",
+    "langchain",
+    "mcp",
+    "base",
+    "usdc",
+    "escrow",
+    "ai-agents"
+  ],
+  "license": "MIT",
+  "dependencies": {
+    "@coinbase/agentkit": "^0.10.4",
+    "@langchain/core": "^1.5.6",
+    "@modelcontextprotocol/sdk": "^1.24.0",
+    "sic-escrow-mcp": "^0.1.0",
+    "viem": "^2.38.0",
+    "zod": "^3.25.76"
+  }
+}
