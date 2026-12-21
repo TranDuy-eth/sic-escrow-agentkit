@@ -1,5 +1,7 @@
 # sic-escrow-agentkit
 
+[![CI](https://github.com/TranDuy-eth/sic-escrow-agentkit/actions/workflows/ci.yml/badge.svg)](https://github.com/TranDuy-eth/sic-escrow-agentkit/actions/workflows/ci.yml)
+
 Public **Coinbase AgentKit**, **LangChain.js**, and **MCP stdio** integration for **[SIC (`siccfo/sic-escrow`)](https://github.com/siccfo/sic-escrow)** — enabling AI agents to quote, post, claim, submit, accept, dispute, cancel, refund, and finalize USDC-escrowed tasks on Base via the published **[`sic-escrow-mcp`](https://www.npmjs.com/package/sic-escrow-mcp)** package (`npx -y sic-escrow-mcp`).
 
 - **Protocol repo:** [SIC (`siccfo/sic-escrow`)](https://github.com/siccfo/sic-escrow)
@@ -61,6 +63,24 @@ Run the test suite:
 npm test
 ```
 
+Run a zero-key read-only verification against live Base mainnet (`0x6a156bb17046cb941b79ac7691b242163f98a472`, `$0` gas, `allowWrites: false`):
+
+```bash
+npm run demo:read
+```
+
+### Verified Output (`npm run demo:read` — exit 0)
+
+```text
+=== SIC Escrow Base Mainnet Read-Only Verification ($0, 0 keys) ===
+1. [PASS] Default mainnet=false refused Base mainnet (chainId 8453)
+2. [PASS] Live sic_config: chainId=8453, version=SICEscrow-0.3.0, feeBps=50, maxTask=100.000000 USDC, totalEscrowed=15.000000 USDC, nextTaskId=10, writesEnabled=false
+3. [PASS] Live sic_quote(25 USDC): fee=0.125000 USDC, workerNet=24.875000 USDC
+4. [PASS] Live sic_list_tasks (LangChain): count=9, statuses={"Accepted":8,"Assigned":1}
+5. [PASS] Write call with allowWrites=false returned dryRun=true (0 transactions sent)
+=== Read-only mainnet verification completed (0 keys used, $0 gas) ===
+```
+
 ### Verified Output (`npm run demo` — exit 0)
 
 ```text
@@ -110,7 +130,7 @@ npm test
 === Demo completed successfully (0 errors, 0 raw keys printed) ===
 ```
 
-### Verified Output (`npm test` — 8/8 passing, exit 0)
+### Verified Output (`npm test` — 12/12 passing, exit 0)
 
 ```text
 ok 1 - AgentKit provider exposes expected actions and supportsNetwork()
@@ -121,7 +141,11 @@ ok 5 - Enforces maxTaskUsdc spend cap
 ok 6 - LangChain tools return valid DynamicStructuredTool instances and schemas
 ok 7 - connectSicMcpStdio talks to sic-escrow-mcp over stdio
 ok 8 - Full E2E settlement, cancel, and refund flows on local Anvil
-# tests 8 | # pass 8 | # fail 0 | # duration_ms 5747.7272
+ok 9 - Rejects unauthorized non-poster accept (NotPoster guard)
+ok 10 - Dispute and 0% arbiter resolution refunds poster with zero protocol fee
+ok 11 - Dispute 50/50 split charges 0.50% fee strictly on worker share
+ok 12 - Permissionless sic_finalize settles after reviewWindow expires
+# tests 12 | # pass 12 | # fail 0 | # duration_ms 12252.6353
 ```
 
 ---

@@ -468,4 +468,209 @@ describe("sic-escrow-agentkit integration suite", () => {
       await workerBridge.close();
     }
   });
+
+  test("Rejects unauthorized non-poster accept (NotPoster guard)", async () => {
+    const poster = sicEscrowActionProvider({
+      rpcUrl: anvil.rpcUrl,
+      escrowAddress: fixture.escrowAddress,
+      usdcAddress: fixture.usdcAddress,
+      privateKey: accounts.poster.privateKey,
+      allowWrites: true,
+      maxTaskUsdc: "25",
+    });
+    const worker = sicEscrowActionProvider({
+      rpcUrl: anvil.rpcUrl,
+      escrowAddress: fixture.escrowAddress,
+      usdcAddress: fixture.usdcAddress,
+      privateKey: accounts.worker.privateKey,
+      allowWrites: true,
+      maxTaskUsdc: "25",
+    });
+
+    const startBal = await fixture.readBalances();
+    const post = parseOutput(
+      await getAction(poster, "sic_post_task").invoke({
+        amountUsdc: "2",
+        inSeconds: "3600",
+        spec: "Role guard test task",
+      })
+    );
+    const taskId = String(post.taskId);
+    await getAction(worker, "sic_claim").invoke({ taskId });
+    await getAction(worker, "sic_submit").invoke({ taskId, result: "Deliverable awaiting poster review" });
+
+    // Worker tries to self-accept -> must revert with NotPoster
+    await assert.rejects(
+      async () => getAction(worker, "sic_accept").invoke({ taskId }),
+      /NotPoster|not the poster|revert/i
+    );
+
+    const midTask = parseOutput(await getAction(poster, "sic_read_task").invoke({ taskId }));
+    assert.equal(midTask.status, "Submitted");
+    const midBal = await fixture.readBalances();
+    assert.equal(midBal.worker, startBal.worker);
+
+    // Poster cleanly accepts
+    const accepted = parseOutput(await getAction(poster, "sic_accept").invoke({ taskId }));
+    assert.equal(accepted.status, "Accepted");
+    const endBal = await fixture.readBalances();
+    assert.equal(endBal.worker - startBal.worker, 1_990_000n);
+    assert.equal(endBal.treasury - startBal.treasury, 10_000n);
+    assert.equal(endBal.escrow, 0n);
+  });
+
+  test("Dispute and 0% arbiter resolution refunds poster with zero protocol fee", async () => {
+    const poster = sicEscrowActionProvider({
+      rpcUrl: anvil.rpcUrl,
+      escrowAddress: fixture.escrowAddress,
+      usdcAddress: fixture.usdcAddress,
+      privateKey: accounts.poster.privateKey,
+      allowWrites: true,
+      maxTaskUsdc: "25",
+    });
+    const worker = sicEscrowActionProvider({
+      rpcUrl: anvil.rpcUrl,
+      escrowAddress: fixture.escrowAddress,
+      usdcAddress: fixture.usdcAddress,
+      privateKey: accounts.worker.privateKey,
+      allowWrites: true,
+      maxTaskUsdc: "25",
+    });
+    const arbiter = sicEscrowActionProvider({
+      rpcUrl: anvil.rpcUrl,
+      escrowAddress: fixture.escrowAddress,
+      usdcAddress: fixture.usdcAddress,
+      privateKey: accounts.arbiter.privateKey,
+      allowWrites: true,
+      maxTaskUsdc: "25",
+    });
+
+    const startBal = await fixture.readBalances();
+    const post = parseOutput(
+      await getAction(poster, "sic_post_task").invoke({
+        amountUsdc: "4",
+        inSeconds: "3600",
+        spec: "Task disputed with invalid submission",
+      })
+    );
+    const taskId = String(post.taskId);
+    await getAction(worker, "sic_claim").invoke({ taskId });
+    await getAction(worker, "sic_submit").invoke({ taskId, result: "Incorrect output" });
+
+    const disputed = parseOutput(
+      await getAction(poster, "sic_dispute").invoke({ taskId, reason: "Output failed verification" })
+    );
+    assert.equal(disputed.status, "Disputed");
+
+    const preview = parseOutput(
+      await getAction(arbiter, "sic_preview_resolve").invoke({ taskId, workerShareBps: "0" })
+    );
+    assert.equal(preview.workerShareBps, 0);
+
+    const resolved = parseOutput(
+      await getAction(arbiter, "sic_resolve").invoke({ taskId, workerShareBps: "0" })
+    );
+    assert.equal(resolved.status, "Refunded");
+
+    const endBal = await fixture.readBalances();
+    assert.equal(endBal.poster, startBal.poster);
+    assert.equal(endBal.worker, startBal.worker);
+    assert.equal(endBal.treasury, startBal.treasury);
+    assert.equal(endBal.escrow, 0n);
+  });
+
+  test("Dispute 50/50 split charges 0.50% fee strictly on worker share", async () => {
+    const poster = sicEscrowActionProvider({
+      rpcUrl: anvil.rpcUrl,
+      escrowAddress: fixture.escrowAddress,
+      usdcAddress: fixture.usdcAddress,
+      privateKey: accounts.poster.privateKey,
+      allowWrites: true,
+      maxTaskUsdc: "25",
+    });
+    const worker = sicEscrowActionProvider({
+      rpcUrl: anvil.rpcUrl,
+      escrowAddress: fixture.escrowAddress,
+      usdcAddress: fixture.usdcAddress,
+      privateKey: accounts.worker.privateKey,
+      allowWrites: true,
+      maxTaskUsdc: "25",
+    });
+    const arbiter = sicEscrowActionProvider({
+      rpcUrl: anvil.rpcUrl,
+      escrowAddress: fixture.escrowAddress,
+      usdcAddress: fixture.usdcAddress,
+      privateKey: accounts.arbiter.privateKey,
+      allowWrites: true,
+      maxTaskUsdc: "25",
+    });
+
+    const startBal = await fixture.readBalances();
+    const post = parseOutput(
+      await getAction(poster, "sic_post_task").invoke({
+        amountUsdc: "6",
+        inSeconds: "3600",
+        spec: "Partial delivery dispute split test",
+      })
+    );
+    const taskId = String(post.taskId);
+    await getAction(worker, "sic_claim").invoke({ taskId });
+    await getAction(worker, "sic_submit").invoke({ taskId, result: "Half deliverable" });
+    await getAction(worker, "sic_dispute").invoke({ taskId, reason: "Requesting 50/50 split" });
+
+    const resolved = parseOutput(
+      await getAction(arbiter, "sic_resolve").invoke({ taskId, workerShareBps: "5000" })
+    );
+    assert.equal(resolved.status, "Resolved");
+
+    const endBal = await fixture.readBalances();
+    assert.equal(startBal.poster - endBal.poster, 3_000_000n);
+    assert.equal(endBal.worker - startBal.worker, 2_985_000n);
+    assert.equal(endBal.treasury - startBal.treasury, 15_000n);
+    assert.equal(endBal.escrow, 0n);
+  });
+
+  test("Permissionless sic_finalize settles after reviewWindow expires", async () => {
+    const poster = sicEscrowActionProvider({
+      rpcUrl: anvil.rpcUrl,
+      escrowAddress: fixture.escrowAddress,
+      usdcAddress: fixture.usdcAddress,
+      privateKey: accounts.poster.privateKey,
+      allowWrites: true,
+      maxTaskUsdc: "25",
+    });
+    const workerTools = await createSicLangChainTools({
+      rpcUrl: anvil.rpcUrl,
+      escrowAddress: fixture.escrowAddress,
+      usdcAddress: fixture.usdcAddress,
+      privateKey: accounts.worker.privateKey,
+      allowWrites: true,
+      maxTaskUsdc: "25",
+    });
+
+    const startBal = await fixture.readBalances();
+    const post = parseOutput(
+      await getAction(poster, "sic_post_task").invoke({
+        amountUsdc: "2",
+        inSeconds: "3600",
+        spec: "Finalize after reviewWindow test",
+      })
+    );
+    const taskId = String(post.taskId);
+    await getTool(workerTools, "sic_claim").invoke({ taskId });
+    await getTool(workerTools, "sic_submit").invoke({ taskId, result: "Final deliverable" });
+
+    // Advance Anvil chain clock past 3-day reviewWindow (259200s)
+    await fixture.publicClient.request({ method: "evm_increaseTime", params: [259205] });
+    await fixture.publicClient.request({ method: "evm_mine", params: [] });
+
+    const finalized = parseOutput(await getTool(workerTools, "sic_finalize").invoke({ taskId }));
+    assert.equal(finalized.status, "Accepted");
+
+    const endBal = await fixture.readBalances();
+    assert.equal(startBal.poster - endBal.poster, 2_000_000n);
+    assert.equal(endBal.worker - startBal.worker, 1_990_000n);
+    assert.equal(endBal.treasury - startBal.treasury, 10_000n);
+    assert.equal(endBal.escrow, 0n);
+  });
 });

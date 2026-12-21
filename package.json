@@ -13,6 +13,7 @@
   },
   "scripts": {
     "demo": "node scripts/anvil-demo.mjs",
+    "demo:read": "node scripts/mainnet-read-demo.mjs",
     "test": "node --test test/*.test.mjs"
   },
   "keywords": [
